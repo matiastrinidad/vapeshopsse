@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Mail, Lock, Eye, EyeOff, Chrome } from "lucide-react";
+import { X, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { signIn } from "@/lib/auth-client";
 import Image from "next/image";
 

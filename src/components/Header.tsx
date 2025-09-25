@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ShoppingCart, Search, Menu, X, Zap, Home, Package, User, LogOut } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -127,11 +128,13 @@ const Header = () => {
                   className="flex items-center space-x-2 p-2 text-neutral-400 hover:text-primary-400 transition-colors"
                 >
                   {session.user.image ? (
-                    <div className="w-6 h-6 rounded-full overflow-hidden">
-                      <img
+                    <div className="w-6 h-6 rounded-full overflow-hidden relative">
+                      <Image
                         src={session.user.image}
                         alt={session.user.name || "User"}
-                        className="w-full h-full object-cover"
+                        fill
+                        className="object-cover"
+                        sizes="24px"
                       />
                     </div>
                   ) : (
