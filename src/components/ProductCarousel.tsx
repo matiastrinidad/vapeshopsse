@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Star, Zap } from "lucide-react";
 import { Product } from "@/types/product";
 import Image from "next/image";
+import AddToCartButton from "./AddToCartButton";
 
 interface ProductCarouselProps {
   products: Product[];
@@ -184,7 +185,7 @@ const ProductCarousel = ({
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: index * 0.1 }}
-              whileHover={{ y: -10, scale: 1.02 }}
+              whileHover={{ y: -12, scale: 1.03 }}
               className="flex-none w-1/4 min-w-[280px] md:min-w-[320px]"
               style={{
                 width: products.length > 4 ? `${100 / products.length}%` : '25%'
@@ -192,12 +193,12 @@ const ProductCarousel = ({
             >
               <div className="group relative bg-white rounded-3xl shadow-lg hover:shadow-2xl transition-all duration-500 overflow-hidden border border-neutral-100">
                 {/* Product Image */}
-                <div className="relative aspect-square overflow-hidden bg-gradient-to-br from-neutral-50 to-neutral-100">
+                <div className="relative aspect-[4/5] overflow-hidden bg-gradient-to-br from-neutral-50 to-neutral-100">
                   {product.image && product.image.trim() !== "" ? (
                     <Image
                       src={product.image}
                       alt={product.name}
-                      className="object-cover group-hover:scale-110 transition-transform duration-700"
+                      className="object-cover group-hover:scale-110 group-hover:brightness-105 transition-all duration-700"
                       fill
                       sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
                       priority={index < 2}
@@ -211,46 +212,108 @@ const ProductCarousel = ({
                     </div>
                   )}
 
-                  {/* Floating Badge */}
+                  {/* Stock Badge */}
                   <motion.div
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ delay: 0.3 + index * 0.1 }}
-                    className={`absolute top-4 left-4 bg-gradient-to-r ${colors.gradient} text-white px-3 py-1.5 rounded-full text-sm font-semibold shadow-lg`}
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ delay: 0.2 + index * 0.1 }}
+                    className="absolute top-4 left-4 z-10"
                   >
-                    {product.category}
+                    <span className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md border shadow-lg ${
+                      product.inStock
+                        ? "bg-emerald-400/90 text-white border-emerald-300"
+                        : "bg-red-400/90 text-white border-red-300"
+                    }`}>
+                      {product.inStock ? "En Stock" : "Agotado"}
+                    </span>
+                  </motion.div>
+
+                  {/* Category Badge */}
+                  <motion.div
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ delay: 0.3 + index * 0.1 }}
+                    className="absolute top-4 right-4 z-10"
+                  >
+                    <div className={`bg-gradient-to-r ${colors.gradient} text-white px-3 py-1.5 rounded-full text-xs font-semibold shadow-lg`}>
+                      {product.category}
+                    </div>
                   </motion.div>
 
                   {/* Hover Overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+
+                  {/* Discount Badge */}
+                  {product.originalPrice && product.originalPrice > product.price && (
+                    <motion.div
+                      initial={{ scale: 0, rotate: -10 }}
+                      animate={{ scale: 1, rotate: 0 }}
+                      transition={{ delay: 0.4 + index * 0.1 }}
+                      className="absolute bottom-4 left-4 bg-red-500 text-white px-2 py-1 rounded-lg text-xs font-bold shadow-lg"
+                    >
+                      -{Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%
+                    </motion.div>
+                  )}
                 </div>
 
                 {/* Product Info */}
-                <div className="p-6">
-                  <div className="mb-3">
-                    <h3 className="font-bold text-lg text-neutral-800 mb-2 line-clamp-1">
-                      {product.name}
-                    </h3>
-
-                    {/* Flavor Pills */}
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {(product.flavors || []).slice(0, 2).map((flavor, i) => (
-                        <span
-                          key={i}
-                          className={`inline-flex items-center space-x-1 bg-${colors.light} text-${colors.dark} px-2 py-1 rounded-full text-xs font-medium`}
-                        >
-                          <span>{getFlavorEmoji(flavor.trim())}</span>
-                          <span>{flavor.trim()}</span>
+                <div className="p-5">
+                  {/* Brand & Rating */}
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-sm font-bold text-primary-600 uppercase tracking-wide">
+                      {product.brand}
+                    </span>
+                    {product.rating && (
+                      <div className="flex items-center space-x-1">
+                        <Star className="w-4 h-4 text-yellow-400 fill-current" />
+                        <span className="text-sm text-neutral-600 font-medium">
+                          {product.rating}
                         </span>
-                      ))}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Price & Rating */}
-                  <div className="flex items-center justify-between">
+                  {/* Product Name */}
+                  <h3 className="font-bold text-lg text-neutral-800 mb-3 line-clamp-2 group-hover:text-primary-600 transition-colors">
+                    {product.name}
+                  </h3>
+
+                  {/* Flavor Pills */}
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    {(product.flavors || []).slice(0, 2).map((flavor, i) => (
+                      <motion.span
+                        key={i}
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ delay: 0.4 + i * 0.1 }}
+                        className="inline-flex items-center space-x-1 px-3 py-1.5 bg-gradient-to-r from-primary-50 to-accent-50 border border-primary-100 rounded-full text-xs font-medium group-hover:bg-gradient-to-r group-hover:from-primary-100 group-hover:to-accent-100 transition-all"
+                      >
+                        <span>{getFlavorEmoji(flavor.trim())}</span>
+                        <span>{flavor.trim()}</span>
+                      </motion.span>
+                    ))}
+                    {(product.flavors || []).length > 2 && (
+                      <span className="inline-flex items-center px-3 py-1.5 bg-neutral-100 rounded-full text-xs font-medium">
+                        +{(product.flavors || []).length - 2} más
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Puff Count */}
+                  {product.puffCount && (
+                    <div className="flex items-center space-x-2 text-neutral-600 mb-4">
+                      <Zap className="w-4 h-4 text-accent-500" />
+                      <span className="text-sm font-medium">
+                        {product.puffCount.toLocaleString()} puffs
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Price */}
+                  <div className="flex items-center justify-between mb-4">
                     <div className="flex flex-col">
                       <span className="text-2xl font-bold text-neutral-800">
-                        ${product.price.toLocaleString('es-AR')}
+                        ${product.price > 0 ? product.price.toLocaleString('es-AR') : 'Consultar'}
                       </span>
                       {product.originalPrice && product.originalPrice > product.price && (
                         <span className="text-sm text-neutral-500 line-through">
@@ -258,37 +321,37 @@ const ProductCarousel = ({
                         </span>
                       )}
                     </div>
-
-                    <div className="flex items-center space-x-1">
-                      <Star className="w-4 h-4 text-yellow-400 fill-current" />
-                      <span className="text-sm text-neutral-600 font-medium">
-                        {product.rating}
-                      </span>
-                    </div>
                   </div>
 
-                  {/* Action Button */}
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className={`w-full mt-4 bg-gradient-to-r ${colors.gradient} text-white py-3 rounded-2xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300`}
-                  >
-                    Ver Producto
-                  </motion.button>
+                  {/* Add to Cart Button */}
+                  <AddToCartButton product={product} variant="large" />
                 </div>
 
-                {/* Decorative Elements */}
+                {/* Decorative floating elements */}
                 <motion.div
                   animate={{
                     scale: [1, 1.2, 1],
                     rotate: [0, 180, 360],
                   }}
                   transition={{
-                    duration: 10,
+                    duration: 8,
                     repeat: Infinity,
                     ease: "linear",
                   }}
-                  className={`absolute top-6 right-6 w-8 h-8 bg-${colors.light}/30 rounded-full blur-sm`}
+                  className="absolute top-8 right-8 w-6 h-6 bg-gradient-to-r from-primary-200 to-accent-200 rounded-full blur-sm opacity-30"
+                />
+
+                <motion.div
+                  animate={{
+                    scale: [1, 1.1, 1],
+                    rotate: [360, 180, 0],
+                  }}
+                  transition={{
+                    duration: 12,
+                    repeat: Infinity,
+                    ease: "linear",
+                  }}
+                  className="absolute bottom-20 left-6 w-4 h-4 bg-gradient-to-r from-accent-200 to-primary-200 rounded-full blur-sm opacity-20"
                 />
               </div>
             </motion.div>

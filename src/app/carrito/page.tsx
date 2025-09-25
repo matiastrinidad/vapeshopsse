@@ -22,82 +22,83 @@ export default function CartPage() {
     }
   };
 
+  // AUTHENTICATION TEMPORARILY DISABLED
   // Show loading state while checking authentication
-  if (isPending) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-neutral-50 to-primary-50/30 pt-24 pb-16">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-center py-16">
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-              className="w-12 h-12 border-4 border-primary-200 border-t-primary-600 rounded-full"
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // if (isPending) {
+  //   return (
+  //     <div className="min-h-screen bg-gradient-to-br from-neutral-50 to-primary-50/30 pt-24 pb-16">
+  //       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+  //         <div className="flex items-center justify-center py-16">
+  //           <motion.div
+  //             animate={{ rotate: 360 }}
+  //             transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+  //             className="w-12 h-12 border-4 border-primary-200 border-t-primary-600 rounded-full"
+  //           />
+  //         </div>
+  //       </div>
+  //     </div>
+  //   );
+  // }
 
   // Show login requirement if user is not authenticated
-  if (!session) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-neutral-50 to-primary-50/30 pt-24 pb-16">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-center py-16"
-          >
-            <motion.div
-              initial={{ scale: 0.8 }}
-              animate={{ scale: 1 }}
-              transition={{ delay: 0.2 }}
-              className="w-24 h-24 mx-auto mb-8 bg-gradient-to-br from-accent-100 to-primary-100 rounded-3xl flex items-center justify-center"
-            >
-              <Lock className="w-12 h-12 text-primary-600" />
-            </motion.div>
+  // if (!session) {
+  //   return (
+  //     <div className="min-h-screen bg-gradient-to-br from-neutral-50 to-primary-50/30 pt-24 pb-16">
+  //       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+  //         <motion.div
+  //           initial={{ opacity: 0, y: 20 }}
+  //           animate={{ opacity: 1, y: 0 }}
+  //           className="text-center py-16"
+  //         >
+  //           <motion.div
+  //             initial={{ scale: 0.8 }}
+  //             animate={{ scale: 1 }}
+  //             transition={{ delay: 0.2 }}
+  //             className="w-24 h-24 mx-auto mb-8 bg-gradient-to-br from-accent-100 to-primary-100 rounded-3xl flex items-center justify-center"
+  //           >
+  //             <Lock className="w-12 h-12 text-primary-600" />
+  //           </motion.div>
 
-            <h1 className="text-3xl font-bold text-neutral-800 mb-4">
-              Inicia sesión para ver tu carrito
-            </h1>
+  //           <h1 className="text-3xl font-bold text-neutral-800 mb-4">
+  //             Inicia sesión para ver tu carrito
+  //           </h1>
 
-            <p className="text-lg text-neutral-600 mb-8 max-w-md mx-auto">
-              Para acceder a tu carrito de compras y realizar pedidos, necesitas iniciar sesión en tu cuenta.
-            </p>
+  //           <p className="text-lg text-neutral-600 mb-8 max-w-md mx-auto">
+  //             Para acceder a tu carrito de compras y realizar pedidos, necesitas iniciar sesión en tu cuenta.
+  //           </p>
 
-            <div className="space-y-4">
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => setShowLoginModal(true)}
-                className="bg-gradient-to-r from-primary-500 to-accent-500 text-white px-8 py-4 rounded-2xl font-semibold text-lg shadow-lg hover:shadow-xl transition-all duration-300"
-              >
-                Iniciar Sesión
-              </motion.button>
+  //           <div className="space-y-4">
+  //             <motion.button
+  //               whileHover={{ scale: 1.05 }}
+  //               whileTap={{ scale: 0.95 }}
+  //               onClick={() => setShowLoginModal(true)}
+  //               className="bg-gradient-to-r from-primary-500 to-accent-500 text-white px-8 py-4 rounded-2xl font-semibold text-lg shadow-lg hover:shadow-xl transition-all duration-300"
+  //             >
+  //               Iniciar Sesión
+  //             </motion.button>
 
-              <div>
-                <Link href="/productos">
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    className="text-primary-600 hover:text-primary-700 font-medium transition-colors"
-                  >
-                    o continúa explorando productos
-                  </motion.button>
-                </Link>
-              </div>
-            </div>
-          </motion.div>
-        </div>
+  //             <div>
+  //               <Link href="/productos">
+  //                 <motion.button
+  //                   whileHover={{ scale: 1.05 }}
+  //                   whileTap={{ scale: 0.95 }}
+  //                   className="text-primary-600 hover:text-primary-700 font-medium transition-colors"
+  //                 >
+  //                   o continúa explorando productos
+  //                 </motion.button>
+  //               </Link>
+  //             </div>
+  //           </div>
+  //         </motion.div>
+  //       </div>
 
-        <LoginModal
-          isOpen={showLoginModal}
-          onClose={() => setShowLoginModal(false)}
-        />
-      </div>
-    );
-  }
+  //       <LoginModal
+  //         isOpen={showLoginModal}
+  //         onClose={() => setShowLoginModal(false)}
+  //       />
+  //     </div>
+  //   );
+  // }
 
   if (state.items.length === 0) {
     return (
