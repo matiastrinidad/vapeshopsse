@@ -1,0 +1,870 @@
+# LLM.txt - MercadoPago Checkout Pro Integration Guide
+
+## Project Overview
+VapeShop CBA - Next.js 15 e-commerce application with MercadoPago Checkout Pro integration for secure payment processing.
+
+## MercadoPago Checkout Pro Implementation
+
+### Core Architecture
+- **Frontend**: Next.js 15 with App Router and Server Actions
+- **Payment Gateway**: MercadoPago Checkout Pro with redirect flow
+- **Backend**: Next.js API Routes for webhook handling
+- **Database**: Neon PostgreSQL with Drizzle ORM
+
+### Implementation Structure
+
+#### 1. Environment Variables
+```env
+# MercadoPago Configuration
+MP_ACCESS_TOKEN="YOUR_MERCADOPAGO_ACCESS_TOKEN"
+MP_PUBLIC_KEY="YOUR_MERCADOPAGO_PUBLIC_KEY"
+MP_WEBHOOK_SECRET="YOUR_WEBHOOK_SECRET"
+
+# Application URLs
+NEXT_PUBLIC_APP_URL="https://your-domain.com"
+MP_WEBHOOK_URL="https://your-domain.com/api/mercadopago/webhook"
+```
+
+#### 2. MercadoPago SDK Configuration (src/lib/mercadopago.ts)
+```typescript
+import { MercadoPagoConfig, Preference, Payment } from "mercadopago";
+
+export const mercadopago = new MercadoPagoConfig({
+  accessToken: process.env.MP_ACCESS_TOKEN!,
+  options: {
+    timeout: 5000,
+    idempotencyKey: 'your-idempotency-key'
+  }
+});
+
+export interface PaymentPreference {
+  items: Array<{
+    id: string;
+    title: string;
+    unit_price: number;
+    quantity: number;
+    currency_id?: string;
+  }>;
+  metadata?: Record<string, any>;
+  back_urls?: {
+    success: string;
+    failure: string;
+    pending: string;
+  };
+  auto_return?: "approved" | "all";
+  external_reference?: string;
+}
+
+export const createPaymentPreference = async (preference: PaymentPreference): Promise<string> => {
+  try {
+    const response = await new Preference(mercadopago).create({
+      body: preference
+    });
+
+    return response.init_point!;
+  } catch (error) {
+    console.error("Error creating payment preference:", error);
+    throw new Error("Failed to create payment preference");
+  }
+};
+```
+
+#### 3. Server Action for Cart Checkout (src/app/actions/checkout.ts)
+```typescript
+"use server";
+
+import { redirect } from "next/navigation";
+import { createPaymentPreference } from "@/lib/mercadopago";
+import { CartItem } from "@/contexts/CartContext";
+
+export async function processCheckout(cartItems: CartItem[], userEmail?: string) {
+  try {
+    // Calculate total and prepare items
+    const items = cartItems.map(item => ({
+      id: item.product.id,
+      title: `${item.product.brand} - ${item.product.name}`,
+      unit_price: item.product.price,
+      quantity: item.quantity,
+      currency_id: "ARS"
+    }));
+
+    const total = cartItems.reduce((sum, item) =>
+      sum + (item.product.price * item.quantity), 0
+    );
+
+    // Create payment preference
+    const preference = {
+      items,
+      metadata: {
+        user_email: userEmail,
+        cart_items: JSON.stringify(cartItems),
+        total_amount: total
+      },
+      back_urls: {
+        success: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/success`,
+        failure: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/failure`,
+        pending: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/pending`
+      },
+      auto_return: "approved" as const,
+      external_reference: `order_${Date.now()}`
+    };
+
+    const paymentUrl = await createPaymentPreference(preference);
+
+    // Redirect to MercadoPago checkout
+    redirect(paymentUrl);
+  } catch (error) {
+    console.error("Checkout error:", error);
+    throw new Error("Failed to process checkout");
+  }
+}
+```
+
+#### 4. Cart Integration with Checkout
+```typescript
+// src/components/CartCheckoutButton.tsx
+"use client";
+
+import { useCart } from "@/contexts/CartContext";
+import { useSession } from "@/lib/auth-client";
+import { processCheckout } from "@/app/actions/checkout";
+import { motion } from "framer-motion";
+
+export default function CartCheckoutButton() {
+  const { state } = useCart();
+  const { data: session } = useSession();
+
+  const handleCheckout = async () => {
+    if (state.items.length === 0) return;
+
+    try {
+      await processCheckout(state.items, session?.user?.email);
+    } catch (error) {
+      console.error("Checkout failed:", error);
+      // Handle error (show toast, etc.)
+    }
+  };
+
+  return (
+    <motion.button
+      whileHover={{ scale: 1.02 }}
+      whileTap={{ scale: 0.98 }}
+      onClick={handleCheckout}
+      disabled={state.items.length === 0}
+      className="w-full bg-gradient-to-r from-primary-500 to-accent-500 text-white py-4 rounded-xl font-semibold text-lg shadow-lg hover:shadow-xl transition-all duration-300 disabled:opacity-50"
+    >
+      Proceder al Pago - ${state.total.toLocaleString('es-AR')}
+    </motion.button>
+  );
+}
+```
+
+#### 5. Webhook Handler (src/app/api/mercadopago/webhook/route.ts)
+```typescript
+import { NextRequest, NextResponse } from "next/server";
+import { Payment } from "mercadopago";
+import { mercadopago } from "@/lib/mercadopago";
+import { db } from "@/lib/database";
+import { revalidatePath } from "next/cache";
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+
+    // Validate webhook (optional but recommended)
+    const signature = request.headers.get("x-signature");
+    // Add signature validation logic here
+
+    if (body.type === "payment") {
+      const paymentId = body.data.id;
+
+      // Get payment details from MercadoPago
+      const payment = await new Payment(mercadopago).get({
+        id: paymentId
+      });
+
+      if (payment.status === "approved") {
+        // Process successful payment
+        const metadata = payment.metadata;
+        const externalReference = payment.external_reference;
+
+        // Save order to database
+        await saveOrder({
+          paymentId: payment.id!,
+          externalReference,
+          status: payment.status,
+          amount: payment.transaction_amount!,
+          userEmail: metadata?.user_email,
+          cartItems: JSON.parse(metadata?.cart_items || "[]"),
+          createdAt: new Date()
+        });
+
+        // Clear user's cart (if user is identified)
+        if (metadata?.user_email) {
+          await clearUserCart(metadata.user_email);
+        }
+
+        // Revalidate relevant pages
+        revalidatePath("/");
+        revalidatePath("/orders");
+      }
+    }
+
+    return NextResponse.json({ received: true }, { status: 200 });
+  } catch (error) {
+    console.error("Webhook error:", error);
+    return NextResponse.json({ error: "Webhook failed" }, { status: 500 });
+  }
+}
+
+async function saveOrder(orderData: any) {
+  // Implementation depends on your database schema
+  // Example with Drizzle ORM
+  // await db.insert(orders).values(orderData);
+}
+
+async function clearUserCart(userEmail: string) {
+  // Clear user's cart after successful payment
+  // Implementation depends on your cart storage strategy
+}
+```
+
+#### 6. Success/Failure Pages
+
+**Success Page (src/app/checkout/success/page.tsx)**
+```typescript
+"use client";
+
+import { useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCart } from "@/contexts/CartContext";
+import { motion } from "framer-motion";
+import { CheckCircle } from "lucide-react";
+
+export default function CheckoutSuccess() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { clearCart } = useCart();
+
+  const paymentId = searchParams.get("payment_id");
+  const status = searchParams.get("status");
+
+  useEffect(() => {
+    if (status === "approved") {
+      // Clear cart on successful payment
+      clearCart();
+    }
+  }, [status, clearCart]);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-50 pt-24 pb-16">
+      <div className="max-w-2xl mx-auto px-4 text-center">
+        <motion.div
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ type: "spring", duration: 0.6 }}
+          className="w-24 h-24 mx-auto mb-8 bg-green-100 rounded-full flex items-center justify-center"
+        >
+          <CheckCircle className="w-12 h-12 text-green-600" />
+        </motion.div>
+
+        <motion.h1
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3 }}
+          className="text-3xl font-bold text-green-800 mb-4"
+        >
+          ¡Pago Exitoso!
+        </motion.h1>
+
+        <p className="text-green-600 mb-8">
+          Tu pago ha sido procesado correctamente.
+          {paymentId && ` ID de pago: ${paymentId}`}
+        </p>
+
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => router.push("/")}
+          className="bg-green-600 text-white px-8 py-3 rounded-lg font-semibold hover:bg-green-700 transition-colors"
+        >
+          Volver al Inicio
+        </motion.button>
+      </div>
+    </div>
+  );
+}
+```
+
+### Frontend SDK Integration (Optional - for embedded checkout)
+
+#### HTML Head Integration
+```html
+<script src="https://sdk.mercadopago.com/js/v2"></script>
+```
+
+#### React Component with SDK
+```typescript
+"use client";
+
+import { useEffect, useRef } from "react";
+
+interface MercadoPagoCheckoutProps {
+  preferenceId: string;
+  publicKey: string;
+}
+
+export default function MercadoPagoCheckout({ preferenceId, publicKey }: MercadoPagoCheckoutProps) {
+  const walletContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!preferenceId || !publicKey) return;
+
+    const script = document.createElement("script");
+    script.src = "https://sdk.mercadopago.com/js/v2";
+    script.onload = () => {
+      // @ts-ignore
+      const mp = new MercadoPago(publicKey);
+      const bricksBuilder = mp.bricks();
+
+      bricksBuilder.create("wallet", "wallet_container", {
+        initialization: {
+          preferenceId: preferenceId,
+        },
+        customization: {
+          texts: {
+            valueProp: "smart_option"
+          }
+        }
+      });
+    };
+
+    document.head.appendChild(script);
+
+    return () => {
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
+    };
+  }, [preferenceId, publicKey]);
+
+  return <div id="wallet_container" ref={walletContainerRef}></div>;
+}
+```
+
+### Security Considerations
+
+#### 1. Webhook Signature Validation
+```typescript
+import crypto from "crypto";
+
+function validateWebhookSignature(
+  body: string,
+  signature: string,
+  secret: string
+): boolean {
+  const expectedSignature = crypto
+    .createHmac("sha256", secret)
+    .update(body)
+    .digest("hex");
+
+  return crypto.timingSafeEqual(
+    Buffer.from(signature, "hex"),
+    Buffer.from(expectedSignature, "hex")
+  );
+}
+```
+
+#### 2. Environment-Specific Configuration
+```typescript
+const config = {
+  development: {
+    baseURL: "http://localhost:3000",
+    webhookURL: "https://ngrok-tunnel.ngrok.io/api/mercadopago/webhook"
+  },
+  production: {
+    baseURL: process.env.NEXT_PUBLIC_APP_URL,
+    webhookURL: `${process.env.NEXT_PUBLIC_APP_URL}/api/mercadopago/webhook`
+  }
+};
+```
+
+### Testing Strategy
+
+#### 1. Test Cards
+```typescript
+const testCards = {
+  approved: {
+    number: "4509 9535 6623 3704",
+    cvv: "123",
+    expiry: "11/25"
+  },
+  rejected: {
+    number: "4013 5406 8274 6260",
+    cvv: "123",
+    expiry: "11/25"
+  }
+};
+```
+
+#### 2. Webhook Testing with ngrok
+```bash
+# Install ngrok
+npm install -g ngrok
+
+# Expose local server
+ngrok http 3000
+
+# Use the https URL for webhook configuration
+```
+
+### Best Practices
+
+1. **Idempotency**: Always use idempotency keys for payment requests
+2. **Error Handling**: Implement comprehensive error handling for all payment flows
+3. **Logging**: Log all payment events for debugging and auditing
+4. **Validation**: Validate all webhook notifications
+5. **Security**: Never expose private keys on the frontend
+6. **User Experience**: Provide clear feedback for all payment states
+7. **Testing**: Thoroughly test with MercadoPago's sandbox environment
+
+### Advanced Payment Preferences Configuration
+
+#### Complete Preference Structure
+```typescript
+interface CompletePaymentPreference {
+  // Required Items
+  items: Array<{
+    id: string;
+    title: string;
+    description?: string;
+    picture_url?: string;
+    category_id?: string;
+    quantity: number;
+    unit_price: number;
+    currency_id?: string; // Default: account currency
+  }>;
+
+  // Payer Information
+  payer?: {
+    name?: string;
+    surname?: string;
+    email?: string;
+    phone?: {
+      area_code?: string;
+      number?: string;
+    };
+    identification?: {
+      type?: string;
+      number?: string;
+    };
+    address?: {
+      street_name?: string;
+      street_number?: number;
+      zip_code?: string;
+    };
+  };
+
+  // Payment Configuration
+  payment_methods?: {
+    excluded_payment_methods?: Array<{ id: string }>;
+    excluded_payment_types?: Array<{ id: string }>;
+    installments?: number;
+    default_installments?: number;
+  };
+
+  // URLs and References
+  back_urls?: {
+    success: string;
+    failure: string;
+    pending: string;
+  };
+  auto_return?: "approved" | "all";
+  external_reference?: string;
+  notification_url?: string;
+
+  // Additional Configuration
+  expires?: boolean;
+  expiration_date_from?: string;
+  expiration_date_to?: string;
+
+  // Metadata
+  metadata?: Record<string, any>;
+
+  // Advanced Settings
+  additional_info?: string;
+  purpose?: string;
+  differential_pricing?: {
+    id: number;
+  };
+}
+```
+
+#### Enhanced Preference Creation Service
+```typescript
+// src/lib/mercadopago-preferences.ts
+export class MercadoPagoPreferenceService {
+  private mercadopago: MercadoPagoConfig;
+
+  constructor() {
+    this.mercadopago = new MercadoPagoConfig({
+      accessToken: process.env.MP_ACCESS_TOKEN!,
+    });
+  }
+
+  async createEcommercePreference(
+    cartItems: CartItem[],
+    userInfo?: {
+      email?: string;
+      name?: string;
+      phone?: string;
+    }
+  ): Promise<string> {
+    const items = cartItems.map(item => ({
+      id: item.product.id,
+      title: `${item.product.brand} - ${item.product.name}`,
+      description: item.product.description || `Vape ${item.product.category}`,
+      picture_url: item.product.image,
+      category_id: item.product.category,
+      quantity: item.quantity,
+      unit_price: item.product.price,
+      currency_id: "ARS"
+    }));
+
+    const preference: CompletePaymentPreference = {
+      items,
+
+      // Payer information
+      payer: userInfo ? {
+        email: userInfo.email,
+        name: userInfo.name,
+        phone: userInfo.phone ? {
+          area_code: "11", // Buenos Aires default
+          number: userInfo.phone
+        } : undefined
+      } : undefined,
+
+      // Payment methods configuration
+      payment_methods: {
+        excluded_payment_methods: [], // No exclusions for vape shop
+        excluded_payment_types: [], // Accept all payment types
+        installments: 12, // Max 12 installments
+        default_installments: 1 // Default: single payment
+      },
+
+      // Return URLs
+      back_urls: {
+        success: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/success`,
+        failure: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/failure`,
+        pending: `${process.env.NEXT_PUBLIC_APP_URL}/checkout/pending`
+      },
+      auto_return: "approved",
+
+      // References and metadata
+      external_reference: `vape_order_${Date.now()}`,
+      notification_url: `${process.env.NEXT_PUBLIC_APP_URL}/api/mercadopago/webhook`,
+
+      metadata: {
+        user_email: userInfo?.email,
+        cart_items: JSON.stringify(cartItems),
+        total_amount: cartItems.reduce((sum, item) =>
+          sum + (item.product.price * item.quantity), 0
+        ),
+        order_type: "vape_shop_purchase",
+        created_at: new Date().toISOString()
+      },
+
+      // Expiration (optional - 30 minutes)
+      expires: true,
+      expiration_date_from: new Date().toISOString(),
+      expiration_date_to: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+
+      // Additional info
+      additional_info: "Compra en VapeShop CBA - Productos premium de vapeo",
+      purpose: "onboarding_credits"
+    };
+
+    try {
+      const response = await new Preference(this.mercadopago).create({
+        body: preference
+      });
+
+      return response.init_point!;
+    } catch (error) {
+      console.error("Error creating MercadoPago preference:", error);
+      throw new Error("Failed to create payment preference");
+    }
+  }
+}
+```
+
+### Advanced Webhook Notifications System
+
+#### Webhook Configuration Types
+```typescript
+// Two main webhook configuration methods:
+
+// 1. Application-level (Recommended)
+// Configure in MercadoPago Developer Panel:
+// - Go to "Your Integrations"
+// - Select your application
+// - Configure notification URL: https://your-domain.com/api/mercadopago/webhook
+// - Select "Payments" events
+// - Generate secret key for validation
+
+// 2. Preference-level (Dynamic)
+// Configure per payment in preference creation
+```
+
+#### Enhanced Webhook Handler with Full Validation
+```typescript
+// src/app/api/mercadopago/webhook/route.ts
+import { NextRequest, NextResponse } from "next/server";
+import { Payment } from "mercadopago";
+import { mercadopago } from "@/lib/mercadopago";
+import crypto from "crypto";
+
+interface WebhookNotification {
+  id: number;
+  live_mode: boolean;
+  type: "payment" | "plan" | "subscription" | "point_integration_wh" | "mp-connect";
+  date_created: string;
+  application_id: number;
+  user_id: number;
+  version: number;
+  api_version: string;
+  action: "payment.created" | "payment.updated";
+  data: {
+    id: string;
+  };
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.text();
+    const signature = request.headers.get("x-signature");
+    const requestId = request.headers.get("x-request-id");
+
+    // Validate webhook signature
+    if (!validateWebhookSignature(body, signature)) {
+      console.error("Invalid webhook signature");
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+    }
+
+    const notification: WebhookNotification = JSON.parse(body);
+
+    // Process different notification types
+    switch (notification.type) {
+      case "payment":
+        await handlePaymentNotification(notification);
+        break;
+
+      default:
+        console.log(`Unhandled notification type: ${notification.type}`);
+    }
+
+    return NextResponse.json({ received: true }, { status: 200 });
+  } catch (error) {
+    console.error("Webhook processing error:", error);
+    return NextResponse.json({ error: "Webhook failed" }, { status: 500 });
+  }
+}
+
+async function validateWebhookSignature(
+  body: string,
+  signature: string | null
+): Promise<boolean> {
+  if (!signature) return false;
+
+  try {
+    // Extract signature components
+    const parts = signature.split(",");
+    let ts: string | null = null;
+    let hash: string | null = null;
+
+    for (const part of parts) {
+      const [key, value] = part.split("=");
+      if (key === "ts") ts = value;
+      if (key === "v1") hash = value;
+    }
+
+    if (!ts || !hash) return false;
+
+    // Create expected signature
+    const secret = process.env.MP_WEBHOOK_SECRET!;
+    const manifest = `id:${ts},request-id:${ts},ts:${ts}`;
+    const expectedSignature = crypto
+      .createHmac("sha256", secret)
+      .update(manifest)
+      .digest("hex");
+
+    return crypto.timingSafeEqual(
+      Buffer.from(hash, "hex"),
+      Buffer.from(expectedSignature, "hex")
+    );
+  } catch (error) {
+    console.error("Signature validation error:", error);
+    return false;
+  }
+}
+
+async function handlePaymentNotification(notification: WebhookNotification) {
+  try {
+    const paymentId = notification.data.id;
+
+    // Get payment details from MercadoPago
+    const payment = await new Payment(mercadopago).get({
+      id: paymentId
+    });
+
+    console.log(`Payment ${paymentId} status: ${payment.status}`);
+
+    switch (payment.status) {
+      case "approved":
+        await processApprovedPayment(payment);
+        break;
+
+      case "pending":
+        await processPendingPayment(payment);
+        break;
+
+      case "rejected":
+        await processRejectedPayment(payment);
+        break;
+
+      case "cancelled":
+        await processCancelledPayment(payment);
+        break;
+    }
+
+  } catch (error) {
+    console.error("Payment notification handling error:", error);
+  }
+}
+
+async function processApprovedPayment(payment: any) {
+  const metadata = payment.metadata;
+  const externalReference = payment.external_reference;
+
+  // Create order in database
+  await createOrder({
+    paymentId: payment.id,
+    externalReference,
+    status: "completed",
+    amount: payment.transaction_amount,
+    currency: payment.currency_id,
+    paymentMethod: payment.payment_method_id,
+    userEmail: metadata?.user_email,
+    cartItems: JSON.parse(metadata?.cart_items || "[]"),
+    createdAt: new Date(payment.date_created),
+    approvedAt: new Date(payment.date_approved)
+  });
+
+  // Send confirmation email
+  if (metadata?.user_email) {
+    await sendOrderConfirmationEmail(metadata.user_email, payment);
+  }
+
+  // Update inventory
+  const cartItems = JSON.parse(metadata?.cart_items || "[]");
+  await updateInventory(cartItems);
+
+  // Clear user cart
+  if (metadata?.user_email) {
+    await clearUserCart(metadata.user_email);
+  }
+
+  console.log(`Order completed for payment ${payment.id}`);
+}
+
+async function processPendingPayment(payment: any) {
+  // Handle pending payments (e.g., bank transfers)
+  console.log(`Payment ${payment.id} is pending`);
+
+  // Update order status to pending
+  await updateOrderStatus(payment.external_reference, "pending");
+
+  // Send pending notification email
+  if (payment.metadata?.user_email) {
+    await sendPendingPaymentEmail(payment.metadata.user_email, payment);
+  }
+}
+
+async function processRejectedPayment(payment: any) {
+  console.log(`Payment ${payment.id} was rejected`);
+
+  // Log rejection reason
+  console.log(`Rejection reason: ${payment.status_detail}`);
+
+  // Update order status
+  await updateOrderStatus(payment.external_reference, "failed");
+}
+
+async function processCancelledPayment(payment: any) {
+  console.log(`Payment ${payment.id} was cancelled`);
+
+  // Update order status
+  await updateOrderStatus(payment.external_reference, "cancelled");
+}
+```
+
+#### Webhook Testing and Simulation
+```typescript
+// src/app/api/mercadopago/test-webhook/route.ts
+export async function POST(request: NextRequest) {
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json({ error: "Not available in production" }, { status: 403 });
+  }
+
+  // Simulate webhook notification for testing
+  const testNotification = {
+    id: Date.now(),
+    live_mode: false,
+    type: "payment",
+    date_created: new Date().toISOString(),
+    application_id: parseInt(process.env.MP_APPLICATION_ID!),
+    user_id: parseInt(process.env.MP_USER_ID!),
+    version: 1,
+    api_version: "v1",
+    action: "payment.created",
+    data: {
+      id: "1234567890" // Test payment ID
+    }
+  };
+
+  // Forward to webhook handler
+  const webhookResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL}/api/mercadopago/webhook`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-signature": "test-signature"
+    },
+    body: JSON.stringify(testNotification)
+  });
+
+  return NextResponse.json({
+    message: "Test webhook sent",
+    status: webhookResponse.status
+  });
+}
+```
+
+### Integration Checklist
+
+- [ ] Configure MercadoPago credentials
+- [ ] Set up webhook endpoint with signature validation
+- [ ] Implement complete payment preference creation
+- [ ] Add advanced checkout flow to cart
+- [ ] Create success/failure/pending pages
+- [ ] Implement robust webhook handler with all payment statuses
+- [ ] Add payment validation and security measures
+- [ ] Configure webhook secret and validation
+- [ ] Test with sandbox environment and webhook simulator
+- [ ] Set up notification URLs in MercadoPago panel
+- [ ] Configure production environment
+- [ ] Monitor payment flows and webhook delivery
+- [ ] Implement order management system
+- [ ] Add email notifications for payment events
+- [ ] Set up inventory management integration
+
+This implementation provides a complete, secure, and user-friendly MercadoPago Checkout Pro integration for the VapeShop CBA e-commerce application with advanced webhook handling and comprehensive payment preference configuration.

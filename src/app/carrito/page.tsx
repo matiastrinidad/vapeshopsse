@@ -313,13 +313,15 @@ export default function CartPage() {
                 </div>
               </div>
 
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                className="w-full bg-gradient-to-r from-primary-500 to-accent-500 text-white py-4 rounded-xl font-semibold text-lg shadow-lg hover:shadow-xl transition-all duration-300 mb-4"
-              >
-                Proceder al pago
-              </motion.button>
+              <Link href="/checkout">
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  className="w-full bg-gradient-to-r from-primary-500 to-accent-500 text-white py-4 rounded-xl font-semibold text-lg shadow-lg hover:shadow-xl transition-all duration-300 mb-4"
+                >
+                  Proceder al pago
+                </motion.button>
+              </Link>
 
               {/* Trust Badges */}
               <div className="space-y-3 pt-4 border-t border-neutral-200">
